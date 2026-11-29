@@ -45,7 +45,17 @@ export async function GET(request: Request) {
     let filterPencarian: any = {};
 
     if (filter === "AKTIF") {
-      filterPencarian = { isAktif: true };
+      // Hanya kirim santri yang aktif DAN memiliki riwayat pada Duf'ah yang sedang aktif.
+      // Mencegah pendaftar Duf'ah mendatang (mis. Duf'ah 96 yg belum aktif / belum mulai)
+      // bocor masuk ke SIAKAD sebelum Duf'ah tersebut diaktifkan.
+      filterPencarian = {
+        isAktif: true,
+        riwayat: {
+          some: {
+            dufah: { isActive: true },
+          },
+        },
+      };
     } else if (filter === "ALL") {
       filterPencarian = {};
     } else {
