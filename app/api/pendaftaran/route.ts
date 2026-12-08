@@ -16,7 +16,8 @@ function generateInvoiceNumber(dufahId: number) {
 
 function toTitleCase<T extends string | undefined | null>(str: T): T {
   if (!str) return str;
-  return str.toLowerCase().split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') as T;
+  const cleaned = str.trim().replace(/\s+/g, ' ');
+  return cleaned.toLowerCase().split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') as T;
 }
 
 export async function POST(request: Request) {
@@ -108,6 +109,45 @@ export async function POST(request: Request) {
     }
 
     const finalDufahTujuanId = targetDufah.id;
+
+    // 2b. Peringatan duplikat PENDING: nama + tanggalLahir + namaOrtu + alamat sama.
+    // Hanya bila pemohon belum mengonfirmasi (confirmDuplicate !== true).
+    if (body.confirmDuplicate !== true) {
+      const norm = (s: string | null | undefined) => (s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+      const parsedTanggalLahir = new Date(tanggalLahir);
+      const alamatBaru = norm([provinsi, kabupaten, kecamatan, desa, detailAlamat].join(" "));
+      const kandidat = await prisma.santri.findMany({
+        where: { nama, tanggalLahir: parsedTanggalLahir },
+        include: {
+          transaksi: {
+            where: { statusPembayaran: "PENDING", dufahTujuanId: finalDufahTujuanId },
+            orderBy: { createdAt: "desc" },
+            take: 1,
+          },
+        },
+      });
+      for (const k of kandidat) {
+        const existing = k.transaksi[0];
+        if (!existing) continue;
+        const alamatLama = norm([k.provinsi, k.kabupaten, k.kecamatan, k.desa, k.detailAlamat].join(" "));
+        if (norm(k.namaOrtu) === norm(namaOrtu) && alamatLama === alamatBaru) {
+          return NextResponse.json(
+            {
+              error: "Pendaftaran dengan data yang sama sudah ada dan masih menunggu pembayaran.",
+              duplicateWarning: true,
+              existing: {
+                noKwitansi: existing.noKwitansi,
+                santriNama: k.nama,
+                dufahNama: targetDufah.nama,
+                totalTagihan: existing.totalTagihan,
+                createdAt: existing.createdAt,
+              },
+            },
+            { status: 409 }
+          );
+        }
+      }
+    }
 
     // 3. Hitung Kode Unik & Total
     const kodeUnik = Math.floor(Math.random() * 900) + 100; // 100-999

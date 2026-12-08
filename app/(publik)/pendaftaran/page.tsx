@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { swalSuccess, swalError } from "@/app/lib/swal";
+import { swalSuccess, swalError, swalConfirm } from "@/app/lib/swal";
 import { generateRegistrationPdf } from "@/app/lib/generateRegistrationPdf";
 
 // Emsifa API URLs
@@ -65,6 +65,8 @@ function PendaftaranContent() {
 
   // Cloudflare Turnstile
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  // true = user sudah menyetujui kirim ulang setelah peringatan duplikat (409)
+  const [confirmedDuplicate, setConfirmedDuplicate] = useState(false);
   const turnstileRef = useRef<HTMLDivElement>(null);
 
   // Agreement
@@ -244,7 +246,7 @@ function PendaftaranContent() {
     swalSuccess("Tersalin!", "Nomor rekening berhasil disalin");
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (confirmDuplicate = false) => {
     if (!formData.programId) return swalError("Error", "Silakan pilih program.");
 
     // Validasi Turnstile
@@ -280,6 +282,7 @@ function PendaftaranContent() {
           programId: formData.programId,
           dufahTujuanId: targetDufah?.id,
           turnstileToken,
+          confirmDuplicate,
         })
       });
 
@@ -308,6 +311,23 @@ function PendaftaranContent() {
         } catch (e) {
           console.error("Gagal cetak PDF", e);
         }
+      } else if (res.status === 409 && data.duplicateWarning && !confirmDuplicate) {
+        const ex = data.existing;
+        const lanjut = await swalConfirm(
+          "Pendaftaran Mirip Ditemukan",
+          `Data ini mirip dengan pendaftaran PENDING yang sudah ada: ${ex?.santriNama || "-"} \u2014 ${ex?.dufahNama || "-"}, Kwitansi ${ex?.noKwitansi || "-"}, Total Rp ${new Intl.NumberFormat("id-ID").format(ex?.totalTagihan || 0)}. Lanjutkan pendaftaran baru?`,
+          "Lanjutkan"
+        );
+        if (lanjut.isConfirmed) {
+          // Token Turnstile sekali pakai & sudah terpakai di percobaan pertama:
+          // reset widget agar token baru dibuat, lalu kirim ulang otomatis.
+          setConfirmedDuplicate(true);
+          setTurnstileToken(null);
+          setLoading(true);
+          if ((window as any).turnstile && turnstileRef.current) {
+            (window as any).turnstile.reset(turnstileRef.current);
+          }
+        }
       } else {
         swalError("Gagal", data.error || data.details || "Terjadi kesalahan.");
       }
@@ -316,6 +336,15 @@ function PendaftaranContent() {
       swalError("Error", "Gagal menghubungi server.");
     }
   };
+
+  // Setelah user menyetujui duplikat + token Turnstile baru didapat, kirim ulang otomatis.
+  useEffect(() => {
+    if (confirmedDuplicate && turnstileToken) {
+      setConfirmedDuplicate(false);
+      handleSubmit(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [confirmedDuplicate, turnstileToken]);
 
   return (
     <div className="min-h-screen bg-dark-900 bg-luxury-pattern text-gray-200 py-10 px-4">
@@ -665,7 +694,7 @@ function PendaftaranContent() {
                     </button>
                     {targetDufah ? (
                       <button
-                        onClick={handleSubmit}
+                        onClick={() => handleSubmit()}
                         disabled={loading || !isAgreed || !turnstileToken}
                         className="flex-1 sm:flex-none bg-gold-500 hover:bg-gold-400 text-black font-extrabold py-3 px-6 rounded-xl transition-all active:scale-95 shadow-[0_0_20px_rgba(212,175,55,0.4)] disabled:opacity-50 disabled:cursor-not-allowed text-sm"
                       >

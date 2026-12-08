@@ -13,7 +13,8 @@ function generateInvoiceNumber(dufahId: number) {
 
 function toTitleCase<T extends string | undefined | null>(str: T): T {
   if (!str) return str;
-  return str.toLowerCase().split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') as T;
+  const cleaned = str.trim().replace(/\s+/g, ' ');
+  return cleaned.toLowerCase().split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') as T;
 }
 
 export async function POST(request: Request) {

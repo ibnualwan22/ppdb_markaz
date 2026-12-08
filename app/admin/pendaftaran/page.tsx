@@ -33,6 +33,8 @@ export default function MejaKeuanganPage() {
   const [filterLunas, setFilterLunas] = useState("ALL"); // "ALL", "LUNAS", "BELUM"
   const [filterKategori, setFilterKategori] = useState("ALL"); // "ALL", "BARU", "LAMA"
   const [filterProgram, setFilterProgram] = useState("REGULER"); // "ALL" + nama kategori dari master
+  const [groupView, setGroupView] = useState(false); // Tampilan kelompok per santri+dufah tujuan
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [daftarKategori, setDaftarKategori] = useState<any[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [expandedRombonganId, setExpandedRombonganId] = useState<string | null>(null);
@@ -161,13 +163,13 @@ export default function MejaKeuanganPage() {
       confirmButtonText: 'Ya, Hapus!',
       cancelButtonText: 'Batal',
       inputValidator: (value: string) => {
-        if (value !== namaSantri) {
+        if (value.trim() !== namaSantri.trim()) {
           return 'Nama yang diketik tidak cocok!';
         }
       }
     });
 
-    if (confirmName === namaSantri) {
+    if (confirmName && confirmName.trim() === namaSantri.trim()) {
       setLoading(true);
       try {
         const res = await fetch(`/api/pendaftaran/${id}`, {
@@ -669,6 +671,18 @@ export default function MejaKeuanganPage() {
   const currentData = filteredData.slice(indexOfFirstData, indexOfLastData);
   const totalPages = Math.ceil(filteredData.length / itemsPerPage);
 
+  // Tampilan kelompok: kelompokkan currentData per (santriId + dufahTujuanId)
+  const groupedCurrent = groupView
+    ? Object.values(
+        currentData.reduce((acc: Record<string, { key: string; santri: any; dufahTujuanId: number | null; items: any[] }>, t: any) => {
+          const key = `${t.santriId}__${t.dufahTujuanId ?? "null"}`;
+          if (!acc[key]) acc[key] = { key, santri: t.santri, dufahTujuanId: t.dufahTujuanId ?? null, items: [] };
+          acc[key].items.push(t);
+          return acc;
+        }, {})
+      )
+    : [];
+
   const filteredDaftarUlang = daftarUlang.filter(d => {
     // Filter Kategori: Daftar Ulang selalu LAMA
     if (filterKategori === "BARU") return false;
@@ -706,6 +720,140 @@ export default function MejaKeuanganPage() {
       .reduce((acc, t) => acc + t.totalTagihan, 0);
     return { name: d.nama, Pendapatan: income };
   });
+
+  // Render satu baris transaksi (dipakai tampilan datar & baris anak tampilan kelompok)
+  const renderTransaksiRow = (t: any, noLabel: React.ReactNode) => (
+                    <tr key={t.id} className="border-b border-gray-800 hover:bg-dark-900/50 transition-colors">
+                      <td className="px-4 py-4 text-center font-bold text-gray-400">{noLabel}</td>
+                      <td className="px-4 py-4 text-xs font-mono text-gray-400">{new Date(t.createdAt).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
+                      <td className="px-4 py-4 font-bold text-white">
+                        {t.santri.nama}
+                        <div className="mt-1">
+                          {t.noKwitansi?.includes("RENEW-") ? (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">Daftar Ulang</span>
+                          ) : (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-400 border border-blue-500/30">Daftar Baru</span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-gray-500 font-mono mt-1">{t.noKwitansi}</div>
+                      </td>
+                      <td className="px-4 py-4">
+                        {t.statusPembayaran === "KSU_GRATIS" ? (
+                          <span className="font-bold text-purple-400 bg-purple-500/10 px-2 py-1 rounded border border-purple-500/20">Beasiswa KSU</span>
+                        ) : (
+                          <>
+                            {t.program.nama}
+                            <div className="text-xs text-gold-500 mt-0.5">{t.program.durasiBulan} Bulan</div>
+                            {t.dufahTujuanId && (
+                              <div className="text-[10px] font-bold text-blue-400 mt-0.5">
+                                Mulai Aktif: {allDufah.find(d => d.id === t.dufahTujuanId)?.nama || `Duf'ah ${t.dufahTujuanId}`}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </td>
+                      <td className="px-4 py-4 text-right font-mono text-sm">
+                        {t.statusPembayaran === "KSU_GRATIS" ? (
+                          <span className="text-purple-400 font-bold">GRATIS</span>
+                        ) : t.statusPembayaran === "KLAIM_PAKET" ? (
+                          <span className="text-emerald-400 font-bold">KLAIM (Rp 0)</span>
+                        ) : (
+                          <>
+                            {new Intl.NumberFormat('id-ID').format(t.totalTagihan)}
+                            <div className="text-[10px] text-gray-500 mt-0.5">Kode: +{t.kodeUnik}</div>
+                          </>
+                        )}
+                      </td>
+                      <td className="px-4 py-4 text-center text-xs font-bold text-blue-400">
+                        {t.statusPembayaran === "KLAIM_PAKET" ? "Sistem (Otomatis)" : (t.admin?.nama || "-")}
+                      </td>
+                      <td className="px-4 py-4 text-center">
+                        {t.statusPembayaran === "PAID" ? (
+                          <span className="bg-green-500/20 text-green-400 px-2 py-1 rounded-md text-xs font-bold border border-green-500/30">LUNAS</span>
+                        ) : t.statusPembayaran === "KLAIM_PAKET" ? (
+                          <span className="bg-emerald-500/20 text-emerald-400 px-2 py-1 rounded-md text-xs font-bold border border-emerald-500/30">KLAIM PAKET</span>
+                        ) : t.statusPembayaran === "KSU_GRATIS" ? (
+                          <span className="bg-purple-500/20 text-purple-400 px-2 py-1 rounded-md text-xs font-bold border border-purple-500/30">LUNAS (KSU)</span>
+                        ) : (
+                          <span className="bg-red-500/20 text-red-400 px-2 py-1 rounded-md text-xs font-bold border border-red-500/30">PENDING</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-4 text-center">
+                        {(t.statusPembayaran === "PENDING" || t.statusPembayaran === "PAID") && (
+                          <div className="flex gap-2 justify-center">
+                            {t.statusPembayaran === "PENDING" && (<>
+                            {((session?.user as any)?.permissions?.includes("verify_pendaftaran") || (session?.user as any)?.permissions?.includes("all_access")) && (
+                              <button
+                                onClick={() => prosesVerifikasi(t.id, false)}
+                                disabled={loading}
+                                className="bg-green-600 hover:bg-green-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-sm"
+                              >
+                                ✓ Acc
+                              </button>
+                            )}
+                            <button
+                              onClick={() => handleTagihWa(t.santri.noWaOrtu, t.santri.nama, t.totalTagihan)}
+                              className="bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-sm flex items-center gap-1"
+                            >
+                              WA
+                            </button>
+                            <button
+                              onClick={() => handleKonfirmasiWa(t.santri.noWaSantri, t.santri.nama, t.program?.kategoriProgram)}
+                              title="Kirim pengingat konfirmasi pembayaran ke WA santri"
+                              className="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-sm flex items-center gap-1"
+                            >
+                              WA Santri
+                            </button>
+                            {((session?.user as any)?.permissions?.includes("bypass_ksu") || (session?.user as any)?.permissions?.includes("all_access")) && (
+                              <button
+                                onClick={() => prosesVerifikasi(t.id, true)}
+                                disabled={loading}
+                                title="Bypass tanpa bayar untuk santri Beasiswa/KSU"
+                                className="bg-purple-600 hover:bg-purple-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-sm flex items-center gap-1"
+                              >
+                                KSU
+                              </button>
+                            )}
+                            </>)}
+                            <button
+                              onClick={() => {
+                                generateRegistrationPdf({
+                                  santri: t.santri,
+                                  transaksi: t,
+                                  program: t.program,
+                                  dufah: allDufah.find(d => d.id === t.dufahTujuanId),
+                                  isRenew: t.noKwitansi?.includes("RENEW"),
+                                }).then(() => {
+                                  swalSuccess("Berhasil", "Invoice berhasil diunduh");
+                                }).catch((err) => {
+                                  swalError("Gagal", "Gagal membuat invoice");
+                                });
+                              }}
+                              title={t.statusPembayaran === "PAID" ? "Download Kwitansi" : "Download Invoice"}
+                              className="bg-gold-600 hover:bg-gold-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-sm flex items-center gap-1"
+                            >
+                              ↓ Inv
+                            </button>
+                          </div>
+                        )}
+                        {((session?.user as any)?.permissions?.includes("all_access")) && (
+                          <div className={`flex justify-center ${t.statusPembayaran === "PENDING" ? "mt-2" : ""}`}>
+                            <button
+                              onClick={() => hapusTransaksi(t.id, t.santri.nama)}
+                              disabled={loading}
+                              title="Hapus Data (Super Admin)"
+                              className="bg-red-900/80 hover:bg-red-600 text-red-100 px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-sm flex items-center gap-1 border border-red-500/30 w-full justify-center"
+                            >
+                              <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                              </svg>
+                              Hapus
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+  );
 
   return (
     <Protect permission="view_keuangan">
@@ -809,6 +957,15 @@ export default function MejaKeuanganPage() {
               className="w-full bg-dark-900 text-gray-200 border border-gold-500/20 pl-9 pr-4 py-2.5 rounded-xl text-sm font-medium outline-none focus:border-gold-500/50 focus:ring-1 focus:ring-gold-500/30 placeholder:text-gray-500 transition-all"
             />
           </div>
+
+          {/* Toggle tampilan kelompok per santri + dufah tujuan */}
+          <button
+            onClick={() => setGroupView(v => !v)}
+            title="Kelompokkan transaksi per santri + dufah tujuan"
+            className={`px-4 py-2.5 rounded-xl text-sm font-bold border transition-all ${groupView ? "bg-gold-500 text-black border-gold-500" : "bg-dark-900 text-gray-300 border-gold-500/20 hover:text-white"}`}
+          >
+            {groupView ? "\u25be Kelompok: ON" : "\u25b8 Kelompok: OFF"}
+          </button>
         </div>
 
         {/* Metrics Cards */}
@@ -1099,138 +1256,56 @@ export default function MejaKeuanganPage() {
                     <td colSpan={7} className="text-center py-10 text-gray-500">Tidak ada data pendaftaran di {selectedDufahLabel}</td>
                   </tr>
                 ) : (
-                  currentData.map((t, index) => (
-                    <tr key={t.id} className="border-b border-gray-800 hover:bg-dark-900/50 transition-colors">
-                      <td className="px-4 py-4 text-center font-bold text-gray-400">{indexOfFirstData + index + 1}</td>
-                      <td className="px-4 py-4 text-xs font-mono text-gray-400">{new Date(t.createdAt).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
-                      <td className="px-4 py-4 font-bold text-white">
-                        {t.santri.nama}
-                        <div className="mt-1">
-                          {t.noKwitansi?.includes("RENEW-") ? (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">Daftar Ulang</span>
-                          ) : (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-400 border border-blue-500/30">Daftar Baru</span>
-                          )}
-                        </div>
-                        <div className="text-[10px] text-gray-500 font-mono mt-1">{t.noKwitansi}</div>
-                      </td>
-                      <td className="px-4 py-4">
-                        {t.statusPembayaran === "KSU_GRATIS" ? (
-                          <span className="font-bold text-purple-400 bg-purple-500/10 px-2 py-1 rounded border border-purple-500/20">Beasiswa KSU</span>
-                        ) : (
-                          <>
-                            {t.program.nama}
-                            <div className="text-xs text-gold-500 mt-0.5">{t.program.durasiBulan} Bulan</div>
-                            {t.dufahTujuanId && (
-                              <div className="text-[10px] font-bold text-blue-400 mt-0.5">
-                                Mulai Aktif: {allDufah.find(d => d.id === t.dufahTujuanId)?.nama || `Duf'ah ${t.dufahTujuanId}`}
-                              </div>
+                  groupView ? (
+                    groupedCurrent.map((g, gi) => (
+                      <React.Fragment key={g.key}>
+                        <tr className="border-b border-gray-800 bg-dark-900/40 hover:bg-dark-900/60 transition-colors">
+                          <td className="px-4 py-4 text-center font-bold text-gray-400">{gi + 1}</td>
+                          <td className="px-4 py-4 text-xs font-mono text-gray-400">{new Date(g.items[0].createdAt).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
+                          <td className="px-4 py-4 font-bold text-white">
+                            {g.santri.nama}
+                            <div className="mt-1">
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-gold-500/15 text-gold-400 border border-gold-500/30">{g.items.length} transaksi</span>
+                            </div>
+                            <div className="text-[10px] text-gray-500 font-mono mt-1">{allDufah.find(d => d.id === g.dufahTujuanId)?.nama || (g.dufahTujuanId ? `Duf'ah ${g.dufahTujuanId}` : "-")}</div>
+                          </td>
+                          <td className="px-4 py-4">
+                            {g.items[0].program?.nama || "-"}
+                            <div className="text-xs text-gold-500 mt-0.5">{g.items[0].program?.durasiBulan ? `${g.items[0].program.durasiBulan} Bulan` : ""}</div>
+                          </td>
+                          <td className="px-4 py-4 text-right font-mono text-sm font-bold text-white">
+                            {new Intl.NumberFormat('id-ID').format(g.items.reduce((acc: number, x: any) => acc + (x.totalTagihan || 0), 0))}
+                            <div className="text-[10px] text-gray-500 mt-0.5">gabungan {g.items.length} transaksi</div>
+                          </td>
+                          <td className="px-4 py-4 text-center text-xs font-bold text-blue-400">
+                            {g.items[0].statusPembayaran === "KLAIM_PAKET" ? "Sistem (Otomatis)" : (g.items[0].admin?.nama || "-")}
+                          </td>
+                          <td className="px-4 py-4 text-center">
+                            {g.items[0].statusPembayaran === "PAID" ? (
+                              <span className="bg-green-500/20 text-green-400 px-2 py-1 rounded-md text-xs font-bold border border-green-500/30">LUNAS</span>
+                            ) : g.items[0].statusPembayaran === "KLAIM_PAKET" ? (
+                              <span className="bg-emerald-500/20 text-emerald-400 px-2 py-1 rounded-md text-xs font-bold border border-emerald-500/30">KLAIM PAKET</span>
+                            ) : g.items[0].statusPembayaran === "KSU_GRATIS" ? (
+                              <span className="bg-purple-500/20 text-purple-400 px-2 py-1 rounded-md text-xs font-bold border border-purple-500/30">LUNAS (KSU)</span>
+                            ) : (
+                              <span className="bg-red-500/20 text-red-400 px-2 py-1 rounded-md text-xs font-bold border border-red-500/30">PENDING</span>
                             )}
-                          </>
-                        )}
-                      </td>
-                      <td className="px-4 py-4 text-right font-mono text-sm">
-                        {t.statusPembayaran === "KSU_GRATIS" ? (
-                          <span className="text-purple-400 font-bold">GRATIS</span>
-                        ) : t.statusPembayaran === "KLAIM_PAKET" ? (
-                          <span className="text-emerald-400 font-bold">KLAIM (Rp 0)</span>
-                        ) : (
-                          <>
-                            {new Intl.NumberFormat('id-ID').format(t.totalTagihan)}
-                            <div className="text-[10px] text-gray-500 mt-0.5">Kode: +{t.kodeUnik}</div>
-                          </>
-                        )}
-                      </td>
-                      <td className="px-4 py-4 text-center text-xs font-bold text-blue-400">
-                        {t.statusPembayaran === "KLAIM_PAKET" ? "Sistem (Otomatis)" : (t.admin?.nama || "-")}
-                      </td>
-                      <td className="px-4 py-4 text-center">
-                        {t.statusPembayaran === "PAID" ? (
-                          <span className="bg-green-500/20 text-green-400 px-2 py-1 rounded-md text-xs font-bold border border-green-500/30">LUNAS</span>
-                        ) : t.statusPembayaran === "KLAIM_PAKET" ? (
-                          <span className="bg-emerald-500/20 text-emerald-400 px-2 py-1 rounded-md text-xs font-bold border border-emerald-500/30">KLAIM PAKET</span>
-                        ) : t.statusPembayaran === "KSU_GRATIS" ? (
-                          <span className="bg-purple-500/20 text-purple-400 px-2 py-1 rounded-md text-xs font-bold border border-purple-500/30">LUNAS (KSU)</span>
-                        ) : (
-                          <span className="bg-red-500/20 text-red-400 px-2 py-1 rounded-md text-xs font-bold border border-red-500/30">PENDING</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-4 text-center">
-                        {(t.statusPembayaran === "PENDING" || t.statusPembayaran === "PAID") && (
-                          <div className="flex gap-2 justify-center">
-                            {t.statusPembayaran === "PENDING" && (<>
-                            {((session?.user as any)?.permissions?.includes("verify_pendaftaran") || (session?.user as any)?.permissions?.includes("all_access")) && (
-                              <button
-                                onClick={() => prosesVerifikasi(t.id, false)}
-                                disabled={loading}
-                                className="bg-green-600 hover:bg-green-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-sm"
-                              >
-                                ✓ Acc
-                              </button>
-                            )}
+                          </td>
+                          <td className="px-4 py-4 text-center">
                             <button
-                              onClick={() => handleTagihWa(t.santri.noWaOrtu, t.santri.nama, t.totalTagihan)}
-                              className="bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-sm flex items-center gap-1"
+                              onClick={() => setExpandedGroups(prev => ({ ...prev, [g.key]: !prev[g.key] }))}
+                              className="bg-dark-800 hover:bg-dark-700 text-gold-400 px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-sm border border-gold-500/30"
                             >
-                              WA
+                              {expandedGroups[g.key] ? "\u25be Tutup" : `\u25b8 Lihat (${g.items.length})`}
                             </button>
-                            <button
-                              onClick={() => handleKonfirmasiWa(t.santri.noWaSantri, t.santri.nama, t.program?.kategoriProgram)}
-                              title="Kirim pengingat konfirmasi pembayaran ke WA santri"
-                              className="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-sm flex items-center gap-1"
-                            >
-                              WA Santri
-                            </button>
-                            {((session?.user as any)?.permissions?.includes("bypass_ksu") || (session?.user as any)?.permissions?.includes("all_access")) && (
-                              <button
-                                onClick={() => prosesVerifikasi(t.id, true)}
-                                disabled={loading}
-                                title="Bypass tanpa bayar untuk santri Beasiswa/KSU"
-                                className="bg-purple-600 hover:bg-purple-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-sm flex items-center gap-1"
-                              >
-                                KSU
-                              </button>
-                            )}
-                            </>)}
-                            <button
-                              onClick={() => {
-                                generateRegistrationPdf({
-                                  santri: t.santri,
-                                  transaksi: t,
-                                  program: t.program,
-                                  dufah: allDufah.find(d => d.id === t.dufahTujuanId),
-                                  isRenew: t.noKwitansi?.includes("RENEW"),
-                                }).then(() => {
-                                  swalSuccess("Berhasil", "Invoice berhasil diunduh");
-                                }).catch((err) => {
-                                  swalError("Gagal", "Gagal membuat invoice");
-                                });
-                              }}
-                              title={t.statusPembayaran === "PAID" ? "Download Kwitansi" : "Download Invoice"}
-                              className="bg-gold-600 hover:bg-gold-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-sm flex items-center gap-1"
-                            >
-                              ↓ Inv
-                            </button>
-                          </div>
-                        )}
-                        {((session?.user as any)?.permissions?.includes("all_access")) && (
-                          <div className={`flex justify-center ${t.statusPembayaran === "PENDING" ? "mt-2" : ""}`}>
-                            <button
-                              onClick={() => hapusTransaksi(t.id, t.santri.nama)}
-                              disabled={loading}
-                              title="Hapus Data (Super Admin)"
-                              className="bg-red-900/80 hover:bg-red-600 text-red-100 px-3 py-1.5 rounded-lg text-xs font-bold transition shadow-sm flex items-center gap-1 border border-red-500/30 w-full justify-center"
-                            >
-                              <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                              </svg>
-                              Hapus
-                            </button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))
+                          </td>
+                        </tr>
+                        {expandedGroups[g.key] && g.items.map((t, ci) => renderTransaksiRow(t, `${gi + 1}.${ci + 1}`))}
+                      </React.Fragment>
+                    ))
+                  ) : (
+                    currentData.map((t, index) => renderTransaksiRow(t, indexOfFirstData + index + 1))
+                  )
                 )}
               </tbody>
             </table>
