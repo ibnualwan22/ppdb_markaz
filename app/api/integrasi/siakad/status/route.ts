@@ -126,7 +126,7 @@ export async function GET(req: NextRequest) {
         expiredDufahId: true,
         noWaOrtu: true,
         program: {
-          select: { id: true, nama: true, kategoriProgram: true, siakadProgramNama: true }
+          select: { id: true, nama: true, kategoriProgram: true, siakadProgramNama: true, durasiBulan: true }
         },
         riwayat: currentActiveDufah
           ? {
@@ -134,7 +134,7 @@ export async function GET(req: NextRequest) {
               take: 1,
               select: {
                 program: {
-                  select: { id: true, nama: true, kategoriProgram: true, siakadProgramNama: true },
+                  select: { id: true, nama: true, kategoriProgram: true, siakadProgramNama: true, durasiBulan: true },
                 },
               },
             }
@@ -144,7 +144,7 @@ export async function GET(req: NextRequest) {
           take: 1,
           select: {
             program: {
-              select: { nama: true, kategoriProgram: true, siakadProgramNama: true }
+              select: { nama: true, kategoriProgram: true, siakadProgramNama: true, durasiBulan: true }
             }
           }
         }
@@ -215,6 +215,7 @@ export async function GET(req: NextRequest) {
     const programAktifNama = resolvedProgramObj?.nama ?? null;
     const siakadProgramNama = resolvedProgramObj?.siakadProgramNama ?? null;
     const resolvedKategoriProgram = resolvedProgramObj?.kategoriProgram ?? null;
+    const programAktifDurasi = resolvedProgramObj?.durasiBulan ?? null;
 
     const santriIsAkbarnasBulan1 =
       isAkbarnasProgramName(programAktifNama) &&
@@ -234,6 +235,7 @@ export async function GET(req: NextRequest) {
         programAktif: programAktifNama,
         siakadProgramNama,
         kategoriProgram: resolvedKategoriProgram,
+        programAktifDurasi,
         santriIsAkbarnasBulan1,
         masaAktif: {
            sisaKoutaBulan: sisaKuota,

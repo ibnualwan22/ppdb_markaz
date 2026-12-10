@@ -88,9 +88,15 @@ export async function GET(request: Request) {
     const dataSantri = await prisma.santri.findMany({
       where: finalFilter,
       include: {
+        program: {
+          select: { id: true, nama: true, kategoriProgram: true, siakadProgramNama: true, durasiBulan: true }
+        },
         riwayat: {
           include: {
             dufah: true,
+            program: {
+              select: { id: true, nama: true, kategoriProgram: true, siakadProgramNama: true, durasiBulan: true }
+            },
             lemari: { include: { kamar: { include: { sakan: true } } } }
           },
           orderBy: { dufahId: 'desc' as const }
@@ -133,9 +139,27 @@ export async function GET(request: Request) {
         }
       }
 
+      const activeRiwayat = requestedDufahId
+        ? santri.riwayat?.find((r: any) => r.dufahId === requestedDufahId)
+        : santri.riwayat?.find((r: any) => r.dufah?.isActive);
+      const resolvedProg =
+        activeRiwayat?.program ||
+        santri.program ||
+        santri.transaksi?.[0]?.program ||
+        null;
+
       return {
         ...santri,
-        noWaWali: formattedWaWali || santri.noWaOrtu // tambahan field khusus agar mempermudah pengiriman WA
+        noWaWali: formattedWaWali || santri.noWaOrtu, // tambahan field khusus agar mempermudah pengiriman WA
+        programAktifObj: resolvedProg
+          ? {
+              id: resolvedProg.id,
+              nama: resolvedProg.nama,
+              kategoriProgram: resolvedProg.kategoriProgram,
+              siakadProgramNama: resolvedProg.siakadProgramNama,
+              durasiBulan: resolvedProg.durasiBulan,
+            }
+          : null,
       };
     });
 

@@ -1,5 +1,6 @@
 import prisma from "@/lib/prisma";
 import { NextResponse } from "next/server";
+import { notifySiakadWebhook } from "@/app/lib/webhook-siakad";
 
 
 export async function PATCH(
@@ -31,6 +32,8 @@ export async function PATCH(
         targetDufahId: targetDufahId !== undefined ? (targetDufahId === null || targetDufahId === "" ? null : parseInt(targetDufahId)) : undefined
       },
     });
+
+    notifySiakadWebhook("sync_programs").catch(() => {});
 
     return NextResponse.json(
       { message: "Program berhasil diperbarui", data: program },

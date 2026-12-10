@@ -1,5 +1,6 @@
 import prisma from "@/lib/prisma";
 import { NextResponse } from "next/server";
+import { notifySiakadWebhook } from "@/app/lib/webhook-siakad";
 
 
 export async function GET() {
@@ -42,6 +43,8 @@ export async function POST(request: Request) {
         targetDufahId: targetDufahId ? parseInt(targetDufahId) : null
       },
     });
+
+    notifySiakadWebhook("sync_programs").catch(() => {});
 
     return NextResponse.json(newProgram, { status: 201 });
   } catch (error) {

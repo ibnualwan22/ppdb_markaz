@@ -1,4 +1,6 @@
-export const notifySiakadWebhook = async () => {
+export const notifySiakadWebhook = async (
+  action: 'sync_all' | 'sync_programs' = 'sync_all'
+) => {
   try {
     const siakadUrl = process.env.NEXT_PUBLIC_SIAKAD_URL || 'https://siakad.markazarabiyah.site';
     const webhookUrl = `${siakadUrl}/api/webhooks/ppdb`;
@@ -12,7 +14,7 @@ export const notifySiakadWebhook = async () => {
         // fallback / token hardcoded di jalur webhook (Fase 7).
         'x-webhook-secret': process.env.PPDB_WEBHOOK_SECRET || '',
       },
-      body: JSON.stringify({ action: 'sync_all' })
+      body: JSON.stringify({ action })
     }).catch(err => {
       console.error("Failed to notify Siakad Webhook:", err);
     });
